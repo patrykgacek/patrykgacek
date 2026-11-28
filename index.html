@@ -1,27 +1,235 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="pl">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta
-      name="description"
-      content="Pełen pozytywnej energii swoją przyszłość wiążę z tworzeniem nowoczesnych, szybkich i bezpiecznych aplikacji internetowych"
-    />
-    <link rel="apple-touch-icon" href="logo192.png" />
-    <link rel="manifest" href="manifest.json" />
     <title>Patryk Gacek</title>
-    <link rel="stylesheet" href="style.css" />
+    <meta name="description" content="Forward Deployed Engineer" />
+    <link rel="icon" href="G.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --bg: oklch(0.1 0 256);
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+      }
+
+      .hero {
+        position: relative;
+        height: 100vh;
+        height: 100svh;
+        overflow: hidden;
+        isolation: isolate;
+      }
+
+      .hero canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      .hero::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256' viewBox='0 0 256 256'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+        opacity: 0.07;
+        mix-blend-mode: screen;
+      }
+    </style>
   </head>
   <body>
-    <div class="wrapper">
-      <main class="quote">
-        <p>
-          Some people choose to see the ugliness in this world. The disarray.
-        </p>
-        <p>I choose to see the <span class="highlight">beauty</span>.</p>
-        <p>Dolores Abernathy</p>
-      </main>
-    </div>
+    <section class="hero">
+      <canvas id="horizon" aria-hidden="true"></canvas>
+    </section>
+
+    <script type="module">
+      const PHI = (1 + Math.sqrt(5)) / 2; // 1.618
+      const INV = 1 / PHI; // 0.618
+      const INV2 = INV * INV; // 0.382
+      const INV4 = INV2 * INV2; // 0.146
+
+      const ACCENT = [0.5, 0.1105, 256];
+      const LIGHT = [0.7, 0, 256];
+      const BG = [0.1, 0, 256];
+
+      const oklch = ([L, C, h], a = 1) => `oklch(${L} ${C} ${h} / ${a})`;
+
+      function geometry(W, H, dpr) {
+        const lw = Math.max(1, Math.round(dpr)) / dpr; // line width: whole device px
+        const yH = (Math.round(H * INV2 * dpr) + (lw * dpr) / 2) / dpr; // horizon, device-px aligned
+        const D = (H - yH) * INV; // valley depth
+        const yT = yH + D; // valley tip
+        const frame = Math.min(W, H * PHI); // cap at golden rect on ultrawide
+        const half = (frame * INV) / 2; // valley half-width
+        const cx = W / 2;
+
+        // Left Bézier: tangent to horizon -> vertical at tip; handles = span / φ
+        const curve = [
+          [cx - half, yH],
+          [cx - half + half * INV, yH],
+          [cx, yT - D * INV],
+          [cx, yT],
+        ];
+
+        return { yH, yT, D, cx, half, frame, curve, lw };
+      }
+
+      /* ---------- Drawing ---------- */
+
+      const canvas = document.getElementById("horizon");
+      const ctx = canvas.getContext("2d");
+
+      function withStops(gradient, stops) {
+        for (const [o, c] of stops) gradient.addColorStop(o, c);
+        return gradient;
+      }
+
+      function clipped(x, y, w, h, fn) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, w, h);
+        ctx.clip();
+        fn();
+        ctx.restore();
+      }
+
+      function ellipseGlow(x, y, rx, ry, stops) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(1, ry / rx);
+        ctx.fillStyle = withStops(
+          ctx.createRadialGradient(0, 0, 0, 0, 0, rx),
+          stops,
+        );
+        ctx.fillRect(-rx, -rx, rx * 2, rx * 2);
+        ctx.restore();
+      }
+
+      // Horizontal line with gradient spanning x0..x1
+      function hline(x0, x1, y, stops) {
+        ctx.strokeStyle = withStops(
+          ctx.createLinearGradient(x0, 0, x1, 0),
+          stops,
+        );
+        ctx.beginPath();
+        ctx.moveTo(x0, y);
+        ctx.lineTo(x1, y);
+        ctx.stroke();
+      }
+
+      // Left curve + its mirror
+      function valleyPath({ cx, curve: [p0, p1, p2, p3] }) {
+        const m = ([x, y]) => [2 * cx - x, y];
+        ctx.beginPath();
+        ctx.moveTo(...p0);
+        ctx.bezierCurveTo(...p1, ...p2, ...p3);
+        ctx.bezierCurveTo(...m(p2), ...m(p1), ...m(p0));
+        ctx.closePath();
+      }
+
+      function draw() {
+        const dpr = devicePixelRatio || 1;
+        const W = canvas.clientWidth;
+        const H = canvas.clientHeight;
+        if (!W || !H) return;
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const g = geometry(W, H, dpr);
+        const { yH, yT, D, cx, half, frame, lw } = g;
+
+        // 1. Sky / ground
+        ctx.fillStyle = oklch(BG);
+        ctx.fillRect(0, 0, W, yH);
+        ctx.fillStyle = oklch(BG);
+        ctx.fillRect(0, yH, W, H - yH);
+
+        // 2. Sky glow + haze band
+        clipped(0, 0, W, yH, () => {
+          ellipseGlow(cx, yH, frame * INV * 1.1, yH * INV, [
+            [0, oklch(ACCENT, 0.16)],
+            [INV2, oklch(ACCENT, 0.07)],
+            [INV, oklch(ACCENT, 0.025)],
+            [1, oklch(ACCENT, 0)],
+          ]);
+          ellipseGlow(cx, yH, half * PHI, yH * INV4, [
+            [0, oklch(ACCENT, 0.12)],
+            [INV, oklch(ACCENT, 0.03)],
+            [1, oklch(ACCENT, 0)],
+          ]);
+        });
+
+        // 3. Ground shading beside valley
+        clipped(0, yH, W, H - yH, () => {
+          for (const sx of [cx - half, cx + half]) {
+            ellipseGlow(sx, yT, half, D, [
+              [0, oklch(ACCENT, 0.03)],
+              [INV, oklch(ACCENT, 0.012)],
+              [1, oklch(ACCENT, 0)],
+            ]);
+          }
+        });
+
+        // 4. Valley fill + inner glow
+        ctx.save();
+        valleyPath(g);
+        ctx.fillStyle = withStops(ctx.createLinearGradient(0, yH, 0, yT), [
+          [0, oklch(ACCENT, 0.26)],
+          [INV2, oklch(ACCENT, 0.1)],
+          [INV, oklch(ACCENT, 0.035)],
+          [1, oklch(ACCENT, 0)],
+        ]);
+        ctx.fill();
+        ctx.clip();
+        ellipseGlow(cx, yH, half, D * INV2, [
+          [0, oklch(ACCENT, 0.08)],
+          [1, oklch(ACCENT, 0)],
+        ]);
+        ctx.restore();
+
+        // 5. Horizon line: full width, glow, edge fade
+        const FADE = INV4;
+        ctx.lineWidth = lw;
+        ctx.save();
+        ctx.shadowColor = oklch(ACCENT, 0.9);
+        ctx.shadowBlur = 10 * dpr;
+        hline(0, W, yH, [
+          [0, oklch(ACCENT, 0)],
+          [FADE, oklch(ACCENT, 0.33)],
+          [INV2, oklch(ACCENT, 0.72)],
+          [INV, oklch(ACCENT, 0.72)],
+          [1 - FADE, oklch(ACCENT, 0.33)],
+          [1, oklch(ACCENT, 0)],
+        ]);
+        ctx.restore();
+
+        // 6. Line core
+        const core = half * INV;
+        hline(cx - core, cx + core, yH, [
+          [0, oklch(LIGHT, 0)],
+          [0.5, oklch(LIGHT, 0.3)],
+          [1, oklch(LIGHT, 0)],
+        ]);
+      }
+
+      new ResizeObserver(draw).observe(canvas);
+
+      (function watchDpr() {
+        matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+          "change",
+          () => {
+            draw();
+            watchDpr();
+          },
+          { once: true },
+        );
+      })();
+    </script>
   </body>
 </html>
